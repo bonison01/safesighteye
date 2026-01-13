@@ -228,51 +228,70 @@ export default function DailyIncomePanel({
   };
 
   const summary = useMemo<SummaryRow[]>(() => {
-    const map: Record<string, SummaryRow> = {};
+  const map: Record<string, SummaryRow> = {};
 
-    for (const r of filtered) {
-      const payDate = toYMD(r.payment_date);
+  /* 1️⃣ Initialize rows per date using invoice dates */
+  for (const inv of invoices) {
+    const d = toYMD(inv.created_at);
+    if (!d) continue;
 
-      let invDate = toYMD(r.invoice_created_at);
-      if (!invDate) invDate = payDate;
-
-      if (!map[payDate]) {
-        map[payDate] = {
-          date: payDate,
-          totalInvoice: 0,
-          totalOverdue: 0,
-          todayPaid: 0,
-          totalOldOverduePaid: 0,
-          totalCollectable: 0,
-        };
-      }
-
-      const entry = map[payDate];
-
-      if (invDate === payDate) {
-        entry.todayPaid += r.amount;
-      } else if (invDate < payDate) {
-        entry.totalOldOverduePaid += r.amount;
-      }
-
-      entry.totalCollectable = entry.todayPaid + entry.totalOldOverduePaid;
+    if (!map[d]) {
+      map[d] = {
+        date: d,
+        totalInvoice: 0,
+        totalOverdue: 0,
+        todayPaid: 0,
+        totalOldOverduePaid: 0,
+        totalCollectable: 0,
+      };
     }
 
-    for (const d in map) {
-  if (invoicesByDate[d]) {
-    map[d].totalInvoice = invoicesByDate[d].totalInvoice;
+    map[d].totalInvoice += Number(inv.grand_total ?? 0);
+  }
 
-    // ✅ Unpaid Bill (Today) = Invoice Total - Today Paid
-    map[d].totalOverdue = Math.max(
-      map[d].totalInvoice - map[d].todayPaid,
+  /* 2️⃣ Process payments */
+  for (const r of filtered) {
+    const payDate = toYMD(r.payment_date);
+    const invDate = toYMD(r.invoice_created_at) || payDate;
+
+    if (!map[payDate]) {
+      map[payDate] = {
+        date: payDate,
+        totalInvoice: 0,
+        totalOverdue: 0,
+        todayPaid: 0,
+        totalOldOverduePaid: 0,
+        totalCollectable: 0,
+      };
+    }
+
+    if (invDate === payDate) {
+      // ✅ Payment for today’s invoice
+      map[payDate].todayPaid += r.amount;
+    } else if (invDate < payDate) {
+      // ✅ Old overdue payment
+      map[payDate].totalOldOverduePaid += r.amount;
+    }
+  }
+
+  /* 3️⃣ Compute unpaid & collectable */
+  for (const d in map) {
+    const row = map[d];
+
+    row.totalOverdue = Math.max(
+      row.totalInvoice - row.todayPaid,
       0
     );
+
+    row.totalCollectable =
+      row.todayPaid + row.totalOldOverduePaid;
   }
-}
 
+  return Object.values(map).sort((a, b) =>
+    a.date < b.date ? 1 : -1
+  );
+}, [filtered, invoices]);
 
-    return Object.values(map).sort((a, b) => (a.date < b.date ? 1 : -1));
-  }, [filtered, invoicesByDate]);
 
   /* -------------------------------- Footer totals -------------------------------- */
 
